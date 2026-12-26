@@ -117,6 +117,12 @@ class Bookshelf_Sync_Devices {
 		return '';
 	}
 
+	/** The user this key stands for, or 0. */
+	public static function user( string $key ): int {
+		$id = self::find( $key );
+		return '' !== $id ? (int) self::all()[ $id ]['user'] : 0;
+	}
+
 	public static function revoke( string $id ): void {
 		$devices = self::all();
 		if ( isset( $devices[ $id ] ) ) {

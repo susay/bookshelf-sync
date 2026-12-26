@@ -72,11 +72,19 @@ class Bookshelf_Sync_API {
 			if ( strlen( (string) $request->get_body() ) > self::MAX_BODY ) {
 				return new WP_Error( 'bookshelf_sync_too_large', __( 'The request is too large.', 'bookshelf-sync' ), array( 'status' => 413 ) );
 			}
+			// A device acts as the user who connected it, for the time of this call only.
+			$before = get_current_user_id();
+			$user   = Bookshelf_Sync_Devices::user( (string) $request->get_header( 'X-Bookshelf-Key' ) );
+			if ( $user ) {
+				wp_set_current_user( $user );
+			}
 			try {
 				return self::$method( $request );
 			} catch ( Throwable $e ) {
 				error_log( 'Bookshelf Sync: ' . $method . ': ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
 				return new WP_Error( 'bookshelf_sync_failed', __( 'Something went wrong on the site.', 'bookshelf-sync' ), array( 'status' => 500 ) );
+			} finally {
+				wp_set_current_user( $before );
 			}
 		};
 	}
