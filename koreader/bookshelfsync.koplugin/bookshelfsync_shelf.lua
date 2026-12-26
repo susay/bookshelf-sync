@@ -20,6 +20,24 @@ local function copy(t)
     return c
 end
 
+-- What the site sends is checked like any other outside data: the id becomes part
+-- of an address, the rest is shown. Returns nil for anything that isn't a book.
+local function checked(b)
+    if type(b) ~= "table" then return nil end
+    local id = type(b.id) == "number" and string.format("%d", b.id) or b.id
+    if type(id) ~= "string" or #id > 64 or not id:match("^[%w_-]+$") then return nil end
+    if type(b.title) ~= "string" or b.title == "" then return nil end
+    local function text(v, max) return type(v) == "string" and v:gsub("%c", " "):sub(1, max) or "" end
+    local rating = type(b.rating) == "number" and math.floor(b.rating) or 0
+    local finished = text(b.finished, 10)
+    return {
+        id = id, title = text(b.title, 1200), author = text(b.author, 1200), isbn = text(b.isbn, 13),
+        status = b.status == "read" and "read" or "to_read",
+        finished = (finished:match("^%d%d%d%d$") or finished:match("^%d%d%d%d%-%d%d%-%d%d$")) and finished or "",
+        rating = (rating >= 0 and rating <= 5) and rating or 0,
+    }
+end
+
 function Shelf.new(state, save)
     state = state or {}
     state.books = state.books or {}
@@ -143,7 +161,7 @@ function Shelf:sync(request)
         if status and status >= 200 and status < 300 then
             table.remove(self.state.queue, 1)
             if o.op == "create" then
-                local book = type(answer) == "table" and answer.book
+                local book = type(answer) == "table" and checked(answer.book)
                 if not book then return false, "server", refused end
                 for _, later in ipairs(self.state.queue) do
                     if later.id == o.id then later.id = book.id end
@@ -165,7 +183,9 @@ function Shelf:sync(request)
     if status ~= 200 or type(answer) ~= "table" or type(answer.books) ~= "table" then
         return false, reason(status), refused
     end
-    self.state.books = answer.books
+    local books = {}
+    for _, b in ipairs(answer.books) do books[#books + 1] = checked(b) end
+    self.state.books = books
     self.state.synced = os.time()
     self.save()
     return true, nil, refused

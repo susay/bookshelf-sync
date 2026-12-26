@@ -52,6 +52,9 @@ The reading list can also be put on a gesture: *Bookshelf: Reading list*.
   nothing is sent. Without HTTPS the plugin asks before connecting.
 * The code for connecting works once, for ten minutes and for at most five tries.
 * Books deleted on the e-reader go to the WordPress trash.
+* You get a mail when a device connects. One that isn't used for 180 days loses its access.
+
+More, along the OWASP Top 10, and how to report a problem: [SECURITY.md](SECURITY.md).
 
 ## Tests
 

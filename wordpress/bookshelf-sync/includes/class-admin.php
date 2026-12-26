@@ -36,7 +36,7 @@ class Bookshelf_Sync_Admin {
 	public static function code(): void {
 		self::guard( 'bookshelf_sync_code' );
 		// Shown once, to the person who asked for it.
-		set_transient( 'bookshelf_sync_show_' . get_current_user_id(), Bookshelf_Sync_Devices::new_code(), MINUTE_IN_SECONDS );
+		set_transient( 'bookshelf_sync_show_' . get_current_user_id(), Bookshelf_Sync_Devices::new_code( get_current_user_id() ), MINUTE_IN_SECONDS );
 		self::back();
 	}
 
@@ -55,7 +55,7 @@ class Bookshelf_Sync_Admin {
 		$show = 'bookshelf_sync_show_' . get_current_user_id();
 		$code = get_transient( $show );
 		delete_transient( $show );
-		$post = esc_url( admin_url( 'admin-post.php' ) );
+		$post = admin_url( 'admin-post.php' );
 		echo '<div class="wrap"><h1>' . esc_html__( 'Bookshelf Sync', 'bookshelf-sync' ) . '</h1>';
 		echo '<h2>' . esc_html__( 'Connect an e-reader', 'bookshelf-sync' ) . '</h2>';
 		echo '<p>' . esc_html__( 'In KOReader, open Bookshelf › Settings › Connect to your site and enter this address and a code.', 'bookshelf-sync' ) . '</p>';
@@ -67,7 +67,7 @@ class Bookshelf_Sync_Admin {
 		if ( 'https' !== wp_parse_url( home_url(), PHP_URL_SCHEME ) ) {
 			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'This site does not use HTTPS. Others on the same network could read the key of your e-reader.', 'bookshelf-sync' ) . '</p></div>';
 		}
-		echo '<form method="post" action="' . $post . '"><input type="hidden" name="action" value="bookshelf_sync_code">'; // phpcs:ignore WordPress.Security.EscapeOutput
+		echo '<form method="post" action="' . esc_url( $post ) . '"><input type="hidden" name="action" value="bookshelf_sync_code">';
 		wp_nonce_field( 'bookshelf_sync_code' );
 		submit_button( __( 'Create a code', 'bookshelf-sync' ), 'primary', 'submit', false );
 		echo '</form>';
@@ -75,21 +75,40 @@ class Bookshelf_Sync_Admin {
 		echo '<h2>' . esc_html__( 'Connected e-readers', 'bookshelf-sync' ) . '</h2>';
 		$devices = Bookshelf_Sync_Devices::all();
 		if ( ! $devices ) {
-			echo '<p>' . esc_html__( 'None yet.', 'bookshelf-sync' ) . '</p></div>';
+			echo '<p>' . esc_html__( 'None yet.', 'bookshelf-sync' ) . '</p>';
+			self::events();
 			return;
 		}
 		echo '<table class="widefat striped" style="max-width:50em"><thead><tr><th>' . esc_html__( 'Name', 'bookshelf-sync' ) . '</th><th>'
-			. esc_html__( 'Connected', 'bookshelf-sync' ) . '</th><th>' . esc_html__( 'Last used', 'bookshelf-sync' ) . '</th><th></th></tr></thead><tbody>';
+			. esc_html__( 'Connected since', 'bookshelf-sync' ) . '</th><th>' . esc_html__( 'Last used', 'bookshelf-sync' ) . '</th><th></th></tr></thead><tbody>';
 		$format = get_option( 'date_format' );
 		foreach ( $devices as $id => $device ) {
 			echo '<tr><td>' . esc_html( $device['name'] ) . '</td><td>' . esc_html( wp_date( $format, $device['created'] ) ) . '</td><td>'
-				. esc_html( wp_date( $format, $device['used'] ) ) . '</td><td><form method="post" action="' . $post . '">' // phpcs:ignore WordPress.Security.EscapeOutput
+				. esc_html( wp_date( $format, $device['used'] ) ) . '</td><td><form method="post" action="' . esc_url( $post ) . '">'
 				. '<input type="hidden" name="action" value="bookshelf_sync_revoke"><input type="hidden" name="device" value="' . esc_attr( $id ) . '">';
 			wp_nonce_field( 'bookshelf_sync_revoke' );
 			submit_button( __( 'Disconnect', 'bookshelf-sync' ), 'delete small', 'submit', false );
 			echo '</form></td></tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table><p>' . esc_html__( 'A device that is not used for 180 days loses its access.', 'bookshelf-sync' ) . '</p>';
+		self::events();
+	}
+
+	private static function events(): void {
+		$log   = array_reverse( (array) get_option( Bookshelf_Sync_Devices::LOG, array() ) );
+		$names = array(
+			'connected'    => __( 'Connected', 'bookshelf-sync' ),
+			'disconnected' => __( 'Disconnected', 'bookshelf-sync' ),
+			'wrong_code'   => __( 'Wrong code', 'bookshelf-sync' ),
+		);
+		if ( $log ) {
+			echo '<h2>' . esc_html__( 'Latest events', 'bookshelf-sync' ) . '</h2><ul>';
+			foreach ( $log as $entry ) {
+				echo '<li>' . esc_html( wp_date( 'Y-m-d H:i', $entry['time'] ) . ' – ' . ( $names[ $entry['event'] ] ?? $entry['event'] ) . ( '' !== $entry['name'] ? ': ' . $entry['name'] : '' ) ) . '</li>';
+			}
+			echo '</ul>';
+		}
+		echo '</div>';
 	}
 
 	public static function box(): void {
@@ -99,8 +118,8 @@ class Bookshelf_Sync_Admin {
 	public static function form( WP_Post $post ): void {
 		$book = ( new Bookshelf_Sync_Store_Posts() )->book( $post );
 		wp_nonce_field( 'bookshelf_sync_book', 'bookshelf_sync_nonce' );
-		$row = static function ( $id, $label, $html ) {
-			echo '<p><label for="bs_' . esc_attr( $id ) . '" style="display:inline-block;min-width:11em">' . esc_html( $label ) . '</label>' . $html . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput
+		$row  = static function ( $id, $label, $html ) {
+			echo '<p><label for="bs_' . esc_attr( $id ) . '" style="display:inline-block;min-width:11em">' . esc_html( $label ) . '</label>' . $html . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput -- built from escaped parts below
 		};
 		$text = static function ( $id, $value, $hint = '' ) {
 			return '<input class="regular-text" id="bs_' . esc_attr( $id ) . '" name="bookshelf[' . esc_attr( $id ) . ']" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $hint ) . '">';

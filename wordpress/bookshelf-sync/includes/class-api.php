@@ -4,7 +4,10 @@ defined( 'ABSPATH' ) || exit;
 /** The REST interface, described in docs/API.md. */
 class Bookshelf_Sync_API {
 
-	const NS = 'bookshelf-sync/v1';
+	const NS         = 'bookshelf-sync/v1';
+	const CAPABILITY = 'edit_others_posts';
+	const MAX_BODY   = 16384; // bytes of a request
+	const MAX_BOOKS  = 5000;
 
 	public static function register(): void {
 		$may = array( __CLASS__, 'may' );
@@ -13,7 +16,7 @@ class Bookshelf_Sync_API {
 			'/pair',
 			array(
 				'methods'             => 'POST',
-				'callback'            => array( __CLASS__, 'pair' ),
+				'callback'            => self::guarded( 'pair' ),
 				'permission_callback' => '__return_true', // the code is the permission
 			)
 		);
@@ -22,7 +25,7 @@ class Bookshelf_Sync_API {
 			'/device',
 			array(
 				'methods'             => 'DELETE',
-				'callback'            => array( __CLASS__, 'forget' ),
+				'callback'            => self::guarded( 'forget' ),
 				'permission_callback' => $may,
 			)
 		);
@@ -32,12 +35,12 @@ class Bookshelf_Sync_API {
 			array(
 				array(
 					'methods'             => 'GET',
-					'callback'            => array( __CLASS__, 'index' ),
+					'callback'            => self::guarded( 'index' ),
 					'permission_callback' => $may,
 				),
 				array(
 					'methods'             => 'POST',
-					'callback'            => array( __CLASS__, 'create' ),
+					'callback'            => self::guarded( 'create' ),
 					'permission_callback' => $may,
 				),
 			)
@@ -48,16 +51,34 @@ class Bookshelf_Sync_API {
 			array(
 				array(
 					'methods'             => 'POST',
-					'callback'            => array( __CLASS__, 'update' ),
+					'callback'            => self::guarded( 'update' ),
 					'permission_callback' => $may,
 				),
 				array(
 					'methods'             => 'DELETE',
-					'callback'            => array( __CLASS__, 'delete' ),
+					'callback'            => self::guarded( 'delete' ),
 					'permission_callback' => $may,
 				),
 			)
 		);
+	}
+
+	/**
+	 * Refuses oversized requests, and turns anything unforeseen into a plain error:
+	 * details go to PHP's error log, never to the caller.
+	 */
+	private static function guarded( string $method ): callable {
+		return static function ( WP_REST_Request $request ) use ( $method ) {
+			if ( strlen( (string) $request->get_body() ) > self::MAX_BODY ) {
+				return new WP_Error( 'bookshelf_sync_too_large', __( 'The request is too large.', 'bookshelf-sync' ), array( 'status' => 413 ) );
+			}
+			try {
+				return self::$method( $request );
+			} catch ( Throwable $e ) {
+				error_log( 'Bookshelf Sync: ' . $method . ': ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+				return new WP_Error( 'bookshelf_sync_failed', __( 'Something went wrong on the site.', 'bookshelf-sync' ), array( 'status' => 500 ) );
+			}
+		};
 	}
 
 	/**
@@ -66,7 +87,7 @@ class Bookshelf_Sync_API {
 	 */
 	public static function may( WP_REST_Request $request ): bool {
 		$key = (string) $request->get_header( 'X-Bookshelf-Key' );
-		return '' !== $key ? '' !== Bookshelf_Sync_Devices::find( $key ) : current_user_can( 'edit_others_posts' );
+		return '' !== $key ? '' !== Bookshelf_Sync_Devices::find( $key ) : current_user_can( self::CAPABILITY );
 	}
 
 	public static function pair( WP_REST_Request $request ) {
@@ -109,6 +130,9 @@ class Bookshelf_Sync_API {
 			if ( $old ) {
 				return self::reply( array( 'book' => $old ) );
 			}
+		}
+		if ( count( bookshelf_sync_store()->all() ) >= self::MAX_BOOKS ) {
+			return self::invalid( __( 'The bookshelf is full.', 'bookshelf-sync' ) );
 		}
 		$book += array(
 			'author'   => '',

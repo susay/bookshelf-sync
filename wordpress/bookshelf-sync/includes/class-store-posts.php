@@ -26,10 +26,10 @@ class Bookshelf_Sync_Store_Posts implements Bookshelf_Sync_Store {
 				'map_meta_cap' => true,
 				// A bookshelf belongs to the site: editors and up.
 				'capabilities' => array(
-					'edit_posts'          => 'edit_others_posts',
-					'create_posts'        => 'edit_others_posts',
-					'publish_posts'       => 'edit_others_posts',
-					'delete_posts'        => 'edit_others_posts',
+					'edit_posts'    => 'edit_others_posts',
+					'create_posts'  => 'edit_others_posts',
+					'publish_posts' => 'edit_others_posts',
+					'delete_posts'  => 'edit_others_posts',
 				),
 			)
 		);

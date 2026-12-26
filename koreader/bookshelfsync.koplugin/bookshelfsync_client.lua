@@ -12,6 +12,7 @@ local Client = {}
 Client.__index = Client
 
 local CA = "data/ca-bundle.crt" -- comes with KOReader
+local MAX_ANSWER = 8 * 1024 * 1024 -- bytes
 
 function Client.new(url, key)
     return setmetatable({ url = url, key = key }, Client)
@@ -100,7 +101,12 @@ function Client:request(method, path, body)
         }
         local send = target:match("^https:") and https_request or http.request
         socketutil:set_timeout(10, 30)
-        request.sink = socketutil.table_sink(sink)
+        local store, size = socketutil.table_sink(sink), 0
+        request.sink = function(chunk, err)
+            size = size + (chunk and #chunk or 0)
+            if size > MAX_ANSWER then return nil, "answer too large" end
+            return store(chunk, err)
+        end
         local ok, code, headers = pcall(function()
             return socket.skip(1, send(request))
         end)

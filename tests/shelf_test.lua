@@ -97,4 +97,13 @@ assert(f:find("unsichtbar", "Auster, Paul").id == "2")
 assert(not f:find("Unsichtbar", "Sarah Jones"))
 assert(f:find("Unsichtbar", "").id == "2")
 assert(not f:find("", "Paul Auster"))
+-- nonsense from the site is dropped, not trusted
+local h = Shelf.new()
+assert(h:sync(function() return 200, { books = {
+    { id = "../../wp/v2/users", title = "x" }, { id = "3", title = {} }, "x", { title = "no id" },
+    { id = 4, title = "A\nB", author = 7, rating = 99, finished = "soon", status = "?" },
+} } end))
+assert(#h:list() == 1)
+local b = h:list()[1]
+assert(b.id == "4" and b.title == "A B" and b.author == "" and b.rating == 0 and b.finished == "" and b.status == "to_read")
 print("shelf: all passed")
